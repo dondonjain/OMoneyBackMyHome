@@ -10,36 +10,43 @@ export interface RewardRule {
   start_date?: string;
   end_date?: string;
   min_amount?: number;
-  is_stackable?: boolean; // If true, this rule can be added on top of others
+  is_stackable?: boolean; 
 }
 
 export interface Card {
   id: string;
   bank: string;
   name: string;
-  activity_link?: string; // 活動連結
-  reward_rules: RewardRule[]; // 該卡片的初始回饋規則
+  activity_link?: string;
+  reward_rules: RewardRule[];
 }
 
 export interface UserCardState {
   card_id: string;
-  is_held: boolean; // 是否持有
-  hold_date?: string; // 持有日期 (ISO 格式)
-  billing_day: number; // 結算日 (1-31)
-  // Store usage for each rule to track against max_reward_cap
+  is_held: boolean;
+  hold_date?: string;
+  billing_day: number;
   rule_usage: {
     rule_id: string;
-    accumulated_reward: number; // 累積獲得的回饋
-    last_updated: string; // 上次更新日期 (ISO 格式)
+    accumulated_reward: number;
+    last_updated: string;
   }[];
 }
 
+// 試算時使用的交易介面
+export interface Transaction {
+  amount: number;
+  channel: string;
+  date: string;
+}
+
+// 儲存至歷史紀錄時的介面
 export interface TransactionRecord {
   id: string;
   date: string;
   amount: number;
   channel: string;
-  card_id: string | null; // null represents cash payment
+  card_id: string | null;
   card_name?: string;
   bank_name?: string;
   reward_earned: number;
@@ -50,5 +57,5 @@ export interface Recommendation {
   card: Card;
   rule: RewardRule;
   reward: number;
-  stackableRules?: RewardRule[]; // Store all rules used in a combo
+  stackableRules?: RewardRule[];
 }
