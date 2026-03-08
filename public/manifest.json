@@ -1,0 +1,22 @@
+{
+  "name": "VibeReward 信用卡回饋追蹤",
+  "short_name": "VibeReward",
+  "description": "智慧信用卡回饋最佳化與記帳工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
