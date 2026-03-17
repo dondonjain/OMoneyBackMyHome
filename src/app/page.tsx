@@ -6,45 +6,46 @@ import { useCardTracker } from '../hooks/useCardTracker';
 import { getBestRecommendations } from '../utils/calculator';
 import { Recommendation, Transaction } from '../types';
 import CardList from '../components/CardList';
+import TransactionInput from '../components/TransactionInput';
 import Link from 'next/link';
 
 export default function HomePage() {
   const { allCards, userCardStates, isLoaded, recordExpense } = useCardTracker();
-  const [amount, setAmount] = useState<number>(0);
-  const [channel, setChannel] = useState<string>('');
   const [results, setResults] = useState<Recommendation[] | null>(null);
-  const [isRecorded, setIsRecorded] = useState(false);
+  const [lastTransaction, setLastTransaction] = useState<Transaction | null>(null);
 
-  const handleCalculate = () => {
-    if (amount <= 0) return;
+  const handleCalculate = (amount: number, channel: string) => {
     const transaction: Transaction = {
       amount,
       channel,
       date: new Date().toISOString(),
     };
+    setLastTransaction(transaction);
     const recommendations = getBestRecommendations(transaction, allCards, userCardStates);
     setResults(recommendations);
-    setIsRecorded(false);
   };
 
   const handleRecord = (rec: Recommendation) => {
+    if (!lastTransaction) return;
+
+    const descriptions = rec.appliedBenefits.map(a => a.benefit.description).join(' + ');
+
     recordExpense({
-      amount,
-      channel,
+      amount: lastTransaction.amount,
+      channel: lastTransaction.channel,
       card_id: rec.card.id,
       card_name: rec.card.name,
       bank_name: rec.card.bank,
-      reward_earned: rec.reward,
-      note: `試算推薦：${rec.rule.description}`
+      reward_earned: rec.totalReward,
+      note: `試算推薦：${descriptions}`
     });
-    setIsRecorded(true);
     setResults(null);
-    setAmount(0);
+    setLastTransaction(null);
     alert('已成功紀錄至消費歷史！');
   };
 
-  const handleCashRecord = () => {
-    if (amount <= 0) return;
+
+  const handleCashRecord = (amount: number, channel: string) => {
     recordExpense({
       amount,
       channel,
@@ -52,8 +53,8 @@ export default function HomePage() {
       reward_earned: 0,
       note: '現金支付'
     });
-    setAmount(0);
     setResults(null);
+    setLastTransaction(null);
     alert('已紀錄現金支付');
   };
 
@@ -70,13 +71,11 @@ export default function HomePage() {
   return (
     <div className="max-w-4xl mx-auto px-6 animate-slide-up">
       <div className="relative w-full h-40 md:h-52 mb-8 rounded-3xl overflow-hidden shadow-2xl shadow-indigo-100 group">
-        {/* 這裡是您放入圖片的地方 */}
         <img 
           src="/banner.png" 
           alt="Banner" 
           className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
           onError={(e) => {
-            // 如果圖片還沒放進去，顯示漸層色背景作為預位符
             e.currentTarget.style.display = 'none';
             e.currentTarget.parentElement!.style.background = 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)';
           }}
@@ -96,66 +95,11 @@ export default function HomePage() {
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
         {/* Transaction Widget */}
         <div className="md:col-span-5">
-          <div className="glass-card p-8">
-            <h2 className="text-xl font-bold text-slate-800 mb-6 flex items-center">
-              <span className="w-2 h-6 bg-indigo-500 rounded-full mr-3"></span>
-              新增消費
-            </h2>
-            
-            <div className="space-y-6">
-              <div>
-                <label className="block text-sm font-semibold text-slate-600 mb-2 uppercase tracking-wider">
-                  消費金額
-                </label>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">TWD</span>
-                  <input
-                    type="number"
-                    value={amount || ''}
-                    onChange={(e) => setAmount(Number(e.target.value))}
-                    className="input-field w-full pl-16 text-xl font-bold"
-                    placeholder="輸入金額"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-600 mb-2 uppercase tracking-wider">
-                  消費通路
-                </label>
-                <select
-                  value={channel}
-                  onChange={(e) => setChannel(e.target.value)}
-                  className="input-field w-full appearance-none cursor-pointer"
-                >
-                  <option value="">所有通路 (一般消費)</option>
-                  <option value="online">網購平台 (純電商)</option>
-                  <option value="line_pay">LINE Pay / 街口支付</option>
-                  <option value="tw_pay">台灣 Pay (行動支付專屬加碼)</option>
-                  <option value="supermarket">超市/量販店</option>
-                  <option value="department_store">百貨公司</option>
-
-                </select>
-              </div>
-
-              <button
-                onClick={handleCalculate}
-                disabled={heldCount === 0 || amount <= 0}
-                className="btn-primary w-full text-lg mt-4 disabled:bg-slate-200 disabled:shadow-none"
-              >
-                {heldCount === 0 ? '請先前往卡夾設置' : '開始計算最優卡片'}
-              </button>
-
-              {amount > 0 && (
-                <button
-                  onClick={handleCashRecord}
-                  className="btn-secondary w-full text-sm mt-2 border-dashed"
-                >
-                  直接以現金支付並紀錄
-                </button>
-              )}
-            </div>
-          </div>
+          <TransactionInput 
+            heldCount={heldCount}
+            onCalculate={handleCalculate}
+            onRecordCash={handleCashRecord}
+          />
         </div>
 
         {/* Results Widget */}

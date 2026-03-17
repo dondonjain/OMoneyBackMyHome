@@ -1,16 +1,18 @@
 // src/types/index.ts
 
-export interface RewardRule {
+export type BenefitType = 'BASE' | 'ADDON';
+
+export interface Benefit {
   id: string;
+  type: BenefitType;
   description: string;
-  reward_percentage: number;
-  max_reward_cap: number;
+  rate: number;          // 回饋比例 (例如 0.015)
+  max_cap: number;       // 回饋上限 (例如 500，999999 代表無上限)
+  condition: string;     // 適用通路 (例如 'line_pay', 'online', 'all')
+  includeBase?: boolean; // 是否「包含原權益」
   reward_type: 'cashback' | 'points' | 'other';
-  channel: string[];
   start_date?: string;
   end_date?: string;
-  min_amount?: number;
-  is_stackable?: boolean; 
 }
 
 export interface Card {
@@ -18,7 +20,7 @@ export interface Card {
   bank: string;
   name: string;
   activity_link?: string;
-  reward_rules: RewardRule[];
+  benefits: Benefit[];  // 改名為 benefits
 }
 
 export interface UserCardState {
@@ -27,20 +29,29 @@ export interface UserCardState {
   hold_date?: string;
   billing_day: number;
   rule_usage: {
-    rule_id: string;
+    benefit_id: string; // 改名為 benefit_id
     accumulated_reward: number;
     last_updated: string;
   }[];
 }
 
-// 試算時使用的交易介面
 export interface Transaction {
   amount: number;
   channel: string;
   date: string;
 }
 
-// 儲存至歷史紀錄時的介面
+export interface Recommendation {
+  card: Card;
+  totalRate: number;
+  totalReward: number;
+  appliedBenefits: {
+    benefit: Benefit;
+    actualRate: number;
+    actualReward: number;
+  }[];
+}
+
 export interface TransactionRecord {
   id: string;
   date: string;
@@ -51,11 +62,4 @@ export interface TransactionRecord {
   bank_name?: string;
   reward_earned: number;
   note?: string;
-}
-
-export interface Recommendation {
-  card: Card;
-  rule: RewardRule;
-  reward: number;
-  stackableRules?: RewardRule[];
 }

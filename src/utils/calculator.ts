@@ -1,127 +1,113 @@
 // src/utils/calculator.ts
-import { Card, RewardRule, UserCardState, Transaction, Recommendation } from '../types';
+import { Card, Benefit, UserCardState, Transaction, Recommendation } from '../types';
 
 /**
- * Checks if a reward rule is applicable to a given transaction.
- * @param rule The reward rule to check.
- * @param transaction The transaction details.
- * @returns boolean True if the rule is applicable, false otherwise.
+ * 判斷單一權益是否適用於交易
  */
-export const isRuleApplicable = (rule: RewardRule, transaction: Transaction): boolean => {
+export const isBenefitApplicable = (benefit: Benefit, transaction: Transaction): boolean => {
   const { channel, amount, date } = transaction;
   const transactionDate = new Date(date);
 
-  // 通路匹配優化：支援子通路與交叉匹配
-  if (rule.channel.length > 0) {
-    const isChannelMatch = rule.channel.some(c => {
-      // 1. 完全匹配
-      if (c === channel) return true;
-      
-      // 2. 行動支付通用匹配 (LINE Pay, 街口, 台灣 Pay 均屬於行動支付)
-      const isMobilePay = ['line_pay', 'jko_pay', 'tw_pay'].includes(channel);
-      if (c === 'mobile_pay' && isMobilePay) return true;
-      
-      // 3. 網購交叉匹配 (在台灣，LINE Pay/街口 通常被視為網購通路)
-      if (c === 'online' && ['line_pay', 'jko_pay', 'tw_pay'].includes(channel)) return true;
-      
+  // 1. 通路匹配 (精簡版邏輯)
+  if (benefit.condition !== 'all' && benefit.condition !== channel) {
+    // 特殊邏輯：LINE Pay / 街口 通常視為網購通路 (online)
+    const isMobilePay = ['line_pay', 'jko_pay'].includes(channel);
+    if (benefit.condition === 'online' && isMobilePay) {
+      // 匹配成功，繼續往下走
+    } else {
       return false;
-    });
-    
-    if (!isChannelMatch) return false;
+    }
   }
 
-
-  // 2. Check date range
-  if (rule.start_date && new Date(rule.start_date) > transactionDate) {
-    return false;
-  }
-  if (rule.end_date && new Date(rule.end_date) < transactionDate) {
-    return false;
-  }
-
-  // 3. Check minimum amount threshold
-  if (rule.min_amount && amount < rule.min_amount) {
-    return false;
-  }
+  // 2. 日期範圍檢查
+  if (benefit.start_date && new Date(benefit.start_date) > transactionDate) return false;
+  if (benefit.end_date && new Date(benefit.end_date) < transactionDate) return false;
 
   return true;
 };
 
 /**
- * Calculates the actual reward for a transaction under a specific rule, considering the usage cap.
- * @param rule The reward rule.
- * @param amount The amount of the transaction.
- * @param currentUsage The current accumulated reward for this rule.
- * @returns An object containing the actual reward and the remaining cap.
+ * 核心累加引擎：計算單張卡片在特定交易下的總回饋
  */
-export const calculateActualReward = (
-  rule: RewardRule,
-  amount: number,
-  currentUsage: number = 0
-): { actualReward: number, remainingCap: number } => {
-  const potentialReward = amount * rule.reward_percentage;
-  const remainingCap = rule.max_reward_cap - currentUsage;
+export const calculateCardReward = (
+  card: Card,
+  transaction: Transaction,
+  cardState: UserCardState
+): Recommendation | null => {
+  const { amount } = transaction;
+  const applicableBenefits = card.benefits.filter(b => isBenefitApplicable(b, transaction));
+  
+  if (applicableBenefits.length === 0) return null;
 
-  if (remainingCap <= 0) {
-    return { actualReward: 0, remainingCap: 0 };
+  // 找到基礎權益 (BASE)
+  const baseBenefit = applicableBenefits.find(b => b.type === 'BASE') || 
+                      card.benefits.find(b => b.type === 'BASE');
+  
+  const baseRate = baseBenefit ? baseBenefit.rate : 0;
+  
+  let totalReward = 0;
+  let totalRate = 0;
+  const appliedList = [];
+
+  for (const benefit of applicableBenefits) {
+    // 取得該權益已使用的額度
+    const usage = cardState.rule_usage.find(u => u.benefit_id === benefit.id)?.accumulated_reward || 0;
+    const remainingCap = benefit.max_cap - usage;
+
+    if (remainingCap <= 0 && benefit.max_cap < 999999) continue;
+
+    // --- 「包含原權益」邏輯處理 ---
+    // 如果宣告為 2% (含原權益 0.5%)，則淨加碼率為 1.5%
+    let actualRate = benefit.rate;
+    if (benefit.type === 'ADDON' && benefit.includeBase) {
+      actualRate = Math.max(0, benefit.rate - baseRate);
+    }
+
+    const potentialReward = amount * actualRate;
+    const actualReward = benefit.max_cap >= 999999 
+      ? potentialReward 
+      : Math.min(potentialReward, remainingCap);
+
+    if (actualReward > 0 || benefit.type === 'BASE') {
+      totalReward += actualReward;
+      totalRate += actualRate;
+      appliedList.push({
+        benefit,
+        actualRate,
+        actualReward
+      });
+    }
   }
 
-  const actualReward = Math.min(potentialReward, remainingCap);
-  return { actualReward, remainingCap: remainingCap - actualReward };
+  return {
+    card,
+    totalRate,
+    totalReward,
+    appliedBenefits: appliedList
+  };
 };
 
 /**
- * Gets all best recommendations for a given transaction, sorted by the highest reward.
- * @param transaction The transaction details.
- * @param allCards A list of all available cards.
- * @param userCardStates The state of all user cards, including which are held and their usage.
- * @returns A sorted array of Recommendation objects.
+ * 取得最佳推薦清單
  */
 export const getBestRecommendations = (
   transaction: Transaction,
   allCards: Card[],
   userCardStates: UserCardState[]
 ): Recommendation[] => {
-  const recommendations: Recommendation[] = [];
+  const results: Recommendation[] = [];
 
-  const heldCardStates = userCardStates.filter(state => state.is_held);
+  const heldCardStates = userCardStates.filter(s => s.is_held);
 
-  for (const cardState of heldCardStates) {
-    const card = allCards.find(c => c.id === cardState.card_id);
+  for (const state of heldCardStates) {
+    const card = allCards.find(c => c.id === state.card_id);
     if (!card) continue;
 
-    const applicableRules = card.reward_rules.filter(rule => isRuleApplicable(rule, transaction));
-    
-    if (applicableRules.length === 0) continue;
-
-    // Split rules into base and stackable
-    const baseRule = applicableRules.find(r => !r.is_stackable) || applicableRules[0];
-    const stackableRules = applicableRules.filter(r => r.is_stackable && r.id !== baseRule.id);
-
-    // Calculate base reward
-    const baseUsage = cardState.rule_usage.find(u => u.rule_id === baseRule.id)?.accumulated_reward || 0;
-    let totalReward = calculateActualReward(baseRule, transaction.amount, baseUsage).actualReward;
-
-    // Add stackable rewards
-    for (const rule of stackableRules) {
-      const usage = cardState.rule_usage.find(u => u.rule_id === rule.id)?.accumulated_reward || 0;
-      totalReward += calculateActualReward(rule, transaction.amount, usage).actualReward;
+    const recommendation = calculateCardReward(card, transaction, state);
+    if (recommendation && recommendation.totalReward > 0) {
+      results.push(recommendation);
     }
-
-    if (totalReward > 0) {
-      // Create a combined rule for display
-      const combinedDescription = [baseRule.description, ...stackableRules.map(r => r.description)].join(' + ');
-      const totalPercentage = baseRule.reward_percentage + stackableRules.reduce((acc, r) => acc + r.reward_percentage, 0);
-
-      recommendations.push({
-        card,
-        rule: { ...baseRule, description: combinedDescription, reward_percentage: totalPercentage },
-        reward: totalReward,
-      });
-    }
-
   }
 
-  // Sort recommendations from highest reward to lowest
-  return recommendations.sort((a, b) => b.reward - a.reward);
+  return results.sort((a, b) => b.totalReward - a.totalReward);
 };
